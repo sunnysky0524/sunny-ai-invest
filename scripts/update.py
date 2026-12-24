@@ -48,11 +48,20 @@ def main():
     ref=history('2330',today.strftime('%Y%m01'))
     if not ref:
         prev=today.replace(day=1)-dt.timedelta(days=1); ref=history('2330',prev.strftime('%Y%m01'))
-    last=max(ref,key=lambda x:x['date'])
     benchmark=next(r for r in raw if r.get('Code')=='2330')
-    if number(benchmark.get('ClosingPrice'))!=last['close'] or number(benchmark.get('TradeVolume'))!=last['volume']:
-        raise ValueError('Daily snapshot not aligned with benchmark history')
-    asof=last['date']
+    signature=tuple(number(benchmark.get(k)) for k in ['OpeningPrice','HighestPrice','LowestPrice','ClosingPrice'])
+    if benchmark.get('Date'):
+        asof=date(benchmark['Date'])
+        matched=[r for r in ref if r['date']==asof and tuple(r[k] for k in ['open','high','low','close'])==signature]
+    else:
+        # The two official endpoints may update at different times.
+        matched=[r for r in ref[-10:] if tuple(r[k] for k in ['open','high','low','close'])==signature]
+        if len(matched)>1:
+            matched=[r for r in matched if r['volume']==number(benchmark.get('TradeVolume'))]
+        asof=matched[0]['date'] if len(matched)==1 else None
+    if len(matched)!=1 or not asof:
+        raise ValueError('Cannot uniquely align benchmark OHLC with official historical trade date')
+    print('Cross-checked benchmark date:',asof,'daily volume',benchmark.get('TradeVolume'),'history volume',matched[0]['volume'],flush=True)
     if (today-dt.date.fromisoformat(asof)).days>10: raise ValueError('Market data stale')
     market=[]
     for r in raw:
@@ -79,7 +88,7 @@ def main():
                 for r in history(code,month.strftime('%Y%m01')): rows[r['date']]=r
             except Exception as e: print(code,month,'unavailable',type(e).__name__)
             month=(month-dt.timedelta(days=1)).replace(day=1); time.sleep(1.5)
-        series[code]=sorted(rows.values(),key=lambda x:x['date'])[-260:]
+        series[code]=sorted((r for r in rows.values() if r['date']<=asof),key=lambda x:x['date'])[-260:]
     # Accumulate all listed symbols over time, no generated backfill.
     for q in market:
         rows={r['date']:r for r in old.get(q['code'],[])}
