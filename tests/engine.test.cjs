@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),E=require('../site/engine.js');
+assert.equal(E.dca(10000,10,0).total,1200000);
+assert.ok(Math.abs(E.dca(100,1,12).total-1264.65)<1);
+assert.equal(E.change({close:110,change:10}),10);
+assert.equal(E.change({close:100,change:null}),null);
+const rows=Array.from({length:80},(_,i)=>({date:String(i),open:i+100,close:i+100,high:i+101,low:i+99,volume:100}));
+assert.equal(E.ma(rows,20),169.5);assert.equal(E.tech(rows).rsi,100);
+assert.equal(E.tech(rows.slice(0,5)).m20,null);
+let b=E.backtest(rows,0,0,20);assert.ok(Math.abs(b.returnPct-(179/120-1)*100)<1e-8);
+assert.equal(b.drawdown,0);assert.equal(b.trades,2);
+assert.equal(E.backtest(rows.slice(0,10)),null);
+assert.ok(E.backtest(rows,.1425,.3,20).returnPct<b.returnPct);
+console.log('Engine tests passed');
