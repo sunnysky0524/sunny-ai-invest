@@ -1,7 +1,7 @@
 name: Verify, refresh and publish TWSE dashboard
 on:
   push:
-    branches: [main, upgrade-v2]
+    branches: [main, upgrade-v2, upgrade-radar]
   workflow_dispatch:
   schedule:
     - cron: '25 9 * * 1-5'
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: node --check site/app.js && node --check site/enhance.js && node --check site/analytics.js && node tests/engine.test.cjs && node tests/analytics.test.cjs && python3 -m unittest discover -s tests
+      - run: node --check site/app.js && node --check site/enhance.js && node --check site/analytics.js && node tests/engine.test.cjs && node tests/analytics.test.cjs && node --check site/radar.js && node --check site/radar-engine.js && node tests/radar.test.cjs && python3 -m unittest discover -s tests
       - name: Refresh official data on schedule or manual run
         if: github.ref == 'refs/heads/main' && github.event_name != 'push'
         run: python3 scripts/update.py
