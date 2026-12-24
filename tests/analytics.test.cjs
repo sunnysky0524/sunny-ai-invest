@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),A=require('../site/analytics.js');
+const rows=Array.from({length:140},(_,i)=>({date:String(i),open:i+100,close:i+100,high:i+101,low:i+99,volume:100}));
+assert.equal(A.ema([1,2,3,4],3).at(-1),3);
+assert.ok(A.indicators(rows).macd>0);
+assert.equal(A.indicators(rows.slice(0,5)).k,null);
+assert.equal(A.stats(rows).dd,0);
+assert.ok(Math.abs(A.stats(rows).r20-(239/219-1)*100)<1e-8);
+assert.equal(A.score({etf:true},rows,{}),null);
+assert.equal(A.score({etf:false,pe:null,pb:null,volume:100},[],null).value,null);
+assert.equal(A.score({etf:false,pe:10,pb:1,volume:100},rows,{total:25}).coverage,100);
+assert.equal(A.allocation([{code:'0050',shares:2},{code:'0050',shares:1}],[{code:'0050',close:10}])[0].value,30);
+assert.ok(Math.abs(A.corr(rows,rows)-1)<1e-10);
+console.log('Analytics tests passed');

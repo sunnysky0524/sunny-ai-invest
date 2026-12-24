@@ -1,16 +1,17 @@
 name: Verify, refresh and publish TWSE dashboard
 on:
   push:
-    branches: [main]
+    branches: [main, upgrade-v2]
   workflow_dispatch:
   schedule:
     - cron: '25 9 * * 1-5'
+    - cron: '45 11 * * 1-5'
 permissions:
   contents: write
   pages: write
   id-token: write
 concurrency:
-  group: sunny-invest-pages
+  group: sunny-invest-pages-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   refresh:
@@ -24,10 +25,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: node --check site/app.js && node tests/engine.test.cjs && python3 -m unittest discover -s tests
+      - run: node --check site/app.js && node --check site/enhance.js && node --check site/analytics.js && node tests/engine.test.cjs && node tests/analytics.test.cjs && python3 -m unittest discover -s tests
       - name: Refresh official data on schedule or manual run
-        if: github.event_name != 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'push'
         run: python3 scripts/update.py
+      - name: Fetch and cross-check TWSE institutional flows
+        run: python3 scripts/enrich.py --require
       - name: Validate snapshot before publishing
         run: |
           python3 - <<'PY'
@@ -35,24 +38,36 @@ jobs:
           from datetime import date
           from pathlib import Path
           m=json.loads(Path('site/data/market.json').read_text())
+          f=json.loads(Path('site/data/flows.json').read_text())
           assert date.fromisoformat(m['asof']) <= date.today()
           assert len(m['quotes']) >= 500 and len({q['code'] for q in m['quotes']}) == len(m['quotes'])
           assert all(0 < q['low'] <= min(q['open'],q['close']) <= max(q['open'],q['close']) <= q['high'] and q['volume'] >= 0 for q in m['quotes'])
-          print('Validated official snapshot',m['asof'],len(m['quotes']))
+          assert f['asof']==m['asof'] and len(f['flows'])>=500
+          assert all(x['foreign']+x['trust']+x['dealer']==x['total'] for x in f['flows'].values())
+          print('Validated quote and flow snapshot',m['asof'],len(m['quotes']),len(f['flows']))
           PY
+      - name: Install browser test tools
+        run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps chromium webkit
+      - name: Browser smoke tests
+        run: |
+          python3 -m http.server 8173 --directory site >/tmp/sunny-test-http.log 2>&1 &
+          node tests/browser.cjs
       - name: Persist validated data for future history
-        if: github.event_name != 'push'
+        if: github.ref == 'refs/heads/main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add site/data
           if ! git diff --cached --quiet; then
-            git commit -m "Update verified TWSE close"
+            git commit -m "Update verified TWSE close and T86"
             git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5
+        if: github.ref == 'refs/heads/main'
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: site
       - uses: actions/deploy-pages@v4
+        if: github.ref == 'refs/heads/main'
         id: deployment
