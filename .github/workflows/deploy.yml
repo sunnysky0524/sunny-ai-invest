@@ -25,8 +25,23 @@ jobs:
         with:
           python-version: '3.12'
       - run: node --check site/app.js && node tests/engine.test.cjs && python3 -m unittest discover -s tests
-      - run: python3 scripts/update.py
+      - name: Refresh official data on schedule or manual run
+        if: github.event_name != 'push'
+        run: python3 scripts/update.py
+      - name: Validate snapshot before publishing
+        run: |
+          python3 - <<'PY'
+          import json
+          from datetime import date
+          from pathlib import Path
+          m=json.loads(Path('site/data/market.json').read_text())
+          assert date.fromisoformat(m['asof']) <= date.today()
+          assert len(m['quotes']) >= 500 and len({q['code'] for q in m['quotes']}) == len(m['quotes'])
+          assert all(0 < q['low'] <= min(q['open'],q['close']) <= max(q['open'],q['close']) <= q['high'] and q['volume'] >= 0 for q in m['quotes'])
+          print('Validated official snapshot',m['asof'],len(m['quotes']))
+          PY
       - name: Persist validated data for future history
+        if: github.event_name != 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -36,8 +51,6 @@ jobs:
             git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
